@@ -1,10 +1,12 @@
 const test = require('ava')
 
-const { comparePolygonsAsPoints } = require('../../../test/helpers')
+const { comparePoints, comparePolygonsAsPoints, nearlyEqual } = require('../../../test/helpers')
 
 const { TAU } = require('../../maths/constants')
 
-const { geom3 } = require('../../geometries')
+const { geom2, geom3, path2 } = require('../../geometries')
+
+const { measureArea } = require('../../measurements')
 
 const { cuboid } = require('../../primitives')
 
@@ -167,4 +169,71 @@ test('generalize: generalize of a geom3 with T junctions produces an expected ge
   ]
   t.notThrows(() => geom3.validate(result))
   t.true(comparePolygonsAsPoints(pts, exp))
+})
+
+test('generalize: generalize of a geom2 produces an expected geom2', (t) => {
+  // a square with a redundant point on the bottom edge
+  const geometry1 = geom2.fromPoints([[0, 0], [1, 0], [2, 0], [2, 2], [0, 2]])
+
+  // apply no modifications
+  let result = generalize({}, geometry1)
+  t.is(result, geometry1)
+
+  // apply simplify only, removing the point on the straight segment
+  result = generalize({ simplify: true }, geometry1)
+  t.notThrows(() => geom2.validate(result))
+  t.is(geom2.toPoints(result).length, 4)
+  nearlyEqual(t, measureArea(result), 4, 1e-9)
+
+  // simplify of a square with redundant points on two edges
+  const geometry2 = geom2.fromPoints([[0, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2]])
+  result = generalize({ simplify: true }, geometry2)
+  t.notThrows(() => geom2.validate(result))
+  t.is(geom2.toPoints(result).length, 4)
+  nearlyEqual(t, measureArea(result), 4, 1e-9)
+
+  // simplify keeps corners, i.e. the notch is retained
+  const geometry3 = geom2.fromPoints([[0, 0], [1, 0.3], [2, 0], [2, 2], [0, 2]])
+  result = generalize({ simplify: true }, geometry3)
+  t.notThrows(() => geom2.validate(result))
+  t.is(geom2.toPoints(result).length, 5)
+  nearlyEqual(t, measureArea(result), 3.7, 1e-9)
+
+  // simplify keeps the inner corner of concave shapes
+  const geometry4 = geom2.fromPoints([[0, 0], [1.5, 0], [3, 0], [3, 1], [1, 1], [1, 2], [0, 2]])
+  result = generalize({ simplify: true }, geometry4)
+  t.notThrows(() => geom2.validate(result))
+  t.is(geom2.toPoints(result).length, 6)
+  nearlyEqual(t, measureArea(result), 4, 1e-9)
+
+  // simplify does not remove spikes (points reversing the direction)
+  const geometry5 = geom2.fromPoints([[0, 0], [2, 0], [1, 0], [2, 2], [0, 2]])
+  result = generalize({ simplify: true }, geometry5)
+  t.is(geom2.toPoints(result).length, 5)
+})
+
+test('generalize: generalize of a path2 produces an expected path2', (t) => {
+  // an open path with a redundant point on the straight segment
+  const geometry1 = path2.fromPoints({}, [[0, 0], [1, 0], [2, 0], [2, 2]])
+
+  // apply no modifications
+  let result = generalize({}, geometry1)
+  t.is(result, geometry1)
+
+  // apply simplify only, keeping the end points
+  result = generalize({ simplify: true }, geometry1)
+  t.notThrows(() => path2.validate(result))
+  t.true(comparePoints(path2.toPoints(result), [[0, 0], [2, 0], [2, 2]]))
+
+  // simplify keeps real corners
+  const geometry2 = path2.fromPoints({}, [[0, 0], [1, 1], [2, 0]])
+  result = generalize({ simplify: true }, geometry2)
+  t.true(comparePoints(path2.toPoints(result), [[0, 0], [1, 1], [2, 0]]))
+
+  // simplify of a closed path
+  const geometry3 = path2.fromPoints({ closed: true }, [[0, 0], [1, 0], [2, 0], [2, 2], [0, 2]])
+  result = generalize({ simplify: true }, geometry3)
+  t.notThrows(() => path2.validate(result))
+  t.true(result.isClosed)
+  t.is(path2.toPoints(result).length, 4)
 })
